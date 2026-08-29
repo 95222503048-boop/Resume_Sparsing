@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sift — Candidate Ranking</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* Design language: "Case File" — a recruiter's audit-ready dossier,
+       not a fintech dashboard. Kraft-paper surfaces, stamped score marks,
+       redaction bars (a nod to the app's own blind-review feature). */
+    --bg: #EDEAE0;
+    --paper: #FAF8F1;
+    --paper-line: #DEDACB;
+    --ink: #201F1B;
+    --ink-dim: #5B584E;
+    --ink-faint: #8B8878;
+    --tab: #C99A3E;
+    --tab-dim: #F2E4C2;
+    --signal: #2E6F6E;
+    --signal-dim: #DCE9E8;
+    --flag: #B5482B;
+    --flag-dim: #F3DED6;
+    --redact: #201F1B;
+    --radius: 4px;
+    --shadow: 0 1px 2px rgba(32,31,27,0.06), 0 8px 18px -12px rgba(32,31,27,0.25);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: 'IBM Plex Mono', monospace; letter-spacing: -0.01em; }
+  .display { font-family: 'Space Grotesk', sans-serif; }
+
+  header {
+    padding: 22px 32px;
+    border-bottom: 1px solid var(--paper-line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand__mark {
+    width: 34px; height: 34px; border-radius: var(--radius);
+    background: var(--ink); color: var(--tab-dim);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 15px;
+  }
+  .brand__name { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 19px; }
+  .brand__tag { font-size: 12px; color: var(--ink-faint); margin-top: -2px; }
+
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 28px 32px 80px;
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+
+  .panel {
+    background: var(--paper);
+    border: 1px solid var(--paper-line);
+    border-radius: 6px;
+    box-shadow: var(--shadow);
+    padding: 18px 20px;
+  }
+  .panel + .panel { margin-top: 20px; }
+
+  .panel__title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 600;
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-dim);
+    margin: 0 0 14px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .panel__title .idx { color: var(--tab); font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
+
+  label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--ink-dim); margin-bottom: 12px; }
+  input[type=text], textarea, select {
+    font-family: 'IBM Plex Sans', sans-serif;
+    background: #fff;
+    border: 1px solid var(--paper-line);
+    border-radius: var(--radius);
+    padding: 9px 10px;
+    font-size: 14px;
+    color: var(--ink);
+  }
+  textarea { resize: vertical; min-height: 90px; }
+  input:focus, textarea:focus, select:focus { outline: none; border-color: var(--signal); }
+
+  .dropzone {
+    border: 1.5px dashed var(--paper-line);
+    border-radius: var(--radius);
+    padding: 18px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--ink-faint);
+    cursor: pointer;
+    margin-bottom: 12px;
+  }
+  .dropzone:hover { border-color: var(--tab); color: var(--ink-dim); }
+  .dropzone.dragover { border-color: var(--signal); background: var(--signal-dim); }
+
+  button.btn {
+    font-family: 'IBM Plex Sans', sans-serif;
+    background: var(--ink);
+    color: var(--paper);
+    border: none;
+    border-radius: var(--radius);
+    padding: 10px 16px;
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    width: 100%;
+  }
+  button.btn:hover { filter: brightness(1.15); }
+  button.btn:disabled { opacity: 0.5; cursor: default; }
+  button.btn--ghost {
+    background: transparent; color: var(--ink-dim); border: 1px solid var(--paper-line);
+  }
+  button.btn--signal { background: var(--signal); }
+  button.btn--flag { background: var(--flag); }
+
+  .chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .chip {
+    font-size: 11.5px; padding: 3px 8px; border-radius: 999px;
+    background: var(--tab-dim); color: #6B4E10; font-family: 'IBM Plex Mono', monospace;
+  }
+
+  .file-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .file-row {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12.5px; padding: 6px 8px; background: #fff;
+    border: 1px solid var(--paper-line); border-radius: var(--radius);
+  }
+  .file-row__status { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--ink-faint); }
+  .file-row__status.ok { color: var(--signal); }
+  .file-row__status.err { color: var(--flag); }
+
+  .job-list { display: flex; flex-direction: column; gap: 6px; }
+  .job-item {
+    padding: 8px 10px; border: 1px solid var(--paper-line); border-radius: var(--radius);
+    cursor: pointer; font-size: 13px; background: #fff;
+  }
+  .job-item:hover { border-color: var(--tab); }
+  .job-item.active { border-color: var(--signal); background: var(--signal-dim); }
+  .job-item__title { font-weight: 600; }
+  .job-item__skills { font-size: 11px; color: var(--ink-faint); margin-top: 2px; }
+
+  .results-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .results-header h2 { font-family: 'Space Grotesk', sans-serif; margin: 0; font-size: 20px; }
+  .results-count { font-size: 12.5px; color: var(--ink-faint); }
+
+  .empty-state {
+    padding: 60px 20px; text-align: center; color: var(--ink-faint); font-size: 14px;
+    background: var(--paper); border: 1px dashed var(--paper-line); border-radius: 6px;
+  }
+
+  .card {
+    background: var(--paper);
+    border: 1px solid var(--paper-line);
+    border-radius: 6px;
+    box-shadow: var(--shadow);
+    padding: 18px 20px;
+    margin-bottom: 14px;
+    display: grid;
+    grid-template-columns: 84px 1fr;
+    gap: 18px;
+  }
+
+  .stamp {
+    width: 78px; height: 78px; border-radius: 50%;
+    border: 2.5px solid var(--signal);
+    color: var(--signal);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transform: rotate(-6deg);
+    font-family: 'Space Grotesk', sans-serif;
+  }
+  .stamp.low { border-color: var(--flag); color: var(--flag); }
+  .stamp.mid { border-color: var(--tab); color: #8A6A1E; }
+  .stamp__score { font-size: 22px; font-weight: 700; line-height: 1; }
+  .stamp__label { font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 2px; }
+
+  .card__top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .card__title { font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 16px; }
+  .card__meta { font-size: 12px; color: var(--ink-faint); }
+
+  .card__bars { display: flex; gap: 14px; margin: 10px 0 8px; }
+  .bar-metric { flex: 1; }
+  .bar-metric__label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); margin-bottom: 3px; }
+  .bar-track { height: 5px; background: var(--paper-line); border-radius: 3px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--signal); }
+
+  .card__explanation { list-style: none; margin: 10px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+  .card__explanation li { font-size: 13px; color: var(--ink-dim); padding-left: 14px; position: relative; }
+  .card__explanation li::before { content: "—"; position: absolute; left: 0; color: var(--ink-faint); }
+
+  .card__actions { display: flex; gap: 8px; margin-top: 10px; }
+  .card__actions button { width: auto; padding: 7px 12px; font-size: 12px; }
+
+  .redaction {
+    display: inline-block; background: var(--redact); color: var(--redact);
+    border-radius: 2px; padding: 0 4px; user-select: none;
+  }
+
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: var(--paper);
+    padding: 10px 16px; border-radius: var(--radius); font-size: 13px; box-shadow: var(--shadow);
+    opacity: 0; transform: translateY(8px); transition: all 0.2s ease; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand__mark">S</div>
+    <div>
+      <div class="brand__name">Sift</div>
+      <div class="brand__tag">Resume parsing &amp; candidate ranking</div>
+    </div>
+  </div>
+  <div class="brand__tag mono" id="api-status">checking API…</div>
+</header>
+
+<main>
+  <div>
+    <div class="panel">
+      <div class="panel__title"><span class="idx">01</span> Job description</div>
+      <label class="field">
+        <span>Role title</span>
+        <input type="text" id="job-title" placeholder="Senior Backend Engineer" />
+      </label>
+      <label class="field">
+        <span>Description &amp; requirements</span>
+        <textarea id="job-text" placeholder="We're hiring a Senior Backend Engineer with 5+ years of experience in Python, Kubernetes, and PostgreSQL..."></textarea>
+      </label>
+      <button class="btn btn--signal" id="create-job-btn">Save job description</button>
+      <div class="job-list" id="job-list" style="margin-top:14px;"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel__title"><span class="idx">02</span> Candidates</div>
+      <div class="dropzone" id="dropzone">
+        Drop resumes here (.pdf / .docx)<br/>or click to browse
+        <input type="file" id="file-input" accept=".pdf,.docx" multiple style="display:none" />
+      </div>
+      <div class="file-list" id="file-list"></div>
+      <div class="mono" style="font-size:12px;color:var(--ink-faint)" id="candidate-count">0 candidates on file</div>
+    </div>
+  </div>
+
+  <div>
+    <div class="results-header">
+      <h2>Ranked candidates</h2>
+      <span class="results-count" id="results-count"></span>
+    </div>
+    <div id="results"></div>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API = window.SIFT_API_BASE || 'http://localhost:8000';
+let currentJobId = null;
+let candidateCount = 0;
+
+function toast(msg, isError=false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.background = isError ? 'var(--flag)' : 'var(--ink)';
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+async function checkHealth() {
+  const statusEl = document.getElementById('api-status');
+  try {
+    const res = await fetch(`${API}/health`);
+    if (res.ok) { statusEl.textContent = 'API connected'; statusEl.style.color = 'var(--signal)'; }
+    else throw new Error();
+  } catch {
+    statusEl.textContent = `API unreachable at ${API}`;
+    statusEl.style.color = 'var(--flag)';
+  }
+}
+
+// ---- Jobs ----
+async function loadJobs() {
+  const res = await fetch(`${API}/jobs/`);
+  const jobs = await res.json();
+  const list = document.getElementById('job-list');
+  list.innerHTML = '';
+  jobs.forEach(job => {
+    const div = document.createElement('div');
+    div.className = 'job-item' + (job.id === currentJobId ? ' active' : '');
+    div.innerHTML = `
+      <div class="job-item__title">${escapeHtml(job.title)}</div>
+      <div class="job-item__skills">${job.required_skills.join(', ') || 'no skills detected'}</div>
+    `;
+    div.onclick = () => { currentJobId = job.id; loadJobs(); runRanking(); };
+    list.appendChild(div);
+  });
+}
+
+document.getElementById('create-job-btn').onclick = async () => {
+  const title = document.getElementById('job-title').value.trim();
+  const raw_text = document.getElementById('job-text').value.trim();
+  if (!title || !raw_text) { toast('Add a title and description first', true); return; }
+  const res = await fetch(`${API}/jobs/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, raw_text })
+  });
+  if (!res.ok) { toast('Could not save job', true); return; }
+  const job = await res.json();
+  currentJobId = job.id;
+  document.getElementById('job-title').value = '';
+  document.getElementById('job-text').value = '';
+  toast('Job description saved');
+  await loadJobs();
+  runRanking();
+};
+
+// ---- Candidates ----
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('file-input');
+dropzone.onclick = () => fileInput.click();
+dropzone.ondragover = (e) => { e.preventDefault(); dropzone.classList.add('dragover'); };
+dropzone.ondragleave = () => dropzone.classList.remove('dragover');
+dropzone.ondrop = (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  uploadFiles(e.dataTransfer.files);
+};
+fileInput.onchange = () => uploadFiles(fileInput.files);
+
+async function uploadFiles(files) {
+  const list = document.getElementById('file-list');
+  for (const file of files) {
+    const row = document.createElement('div');
+    row.className = 'file-row';
+    row.innerHTML = `<span>${escapeHtml(file.name)}</span><span class="file-row__status">parsing…</span>`;
+    list.prepend(row);
+
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const res = await fetch(`${API}/candidates/upload`, { method: 'POST', body: form });
+      const statusEl = row.querySelector('.file-row__status');
+      if (res.ok) {
+        const data = await res.json();
+        statusEl.textContent = `parsed · ${(data.profile.skills || []).length} skills`;
+        statusEl.classList.add('ok');
+        candidateCount++;
+        document.getElementById('candidate-count').textContent = `${candidateCount} candidate${candidateCount === 1 ? '' : 's'} on file`;
+      } else {
+        const err = await res.json().catch(() => ({}));
+        statusEl.textContent = err.detail || 'failed';
+        statusEl.classList.add('err');
+      }
+    } catch {
+      row.querySelector('.file-row__status').textContent = 'network error';
+      row.querySelector('.file-row__status').classList.add('err');
+    }
+  }
+  if (currentJobId) runRanking();
+}
+
+// ---- Ranking ----
+async function runRanking() {
+  const resultsEl = document.getElementById('results');
+  const countEl = document.getElementById('results-count');
+  if (!currentJobId) {
+    resultsEl.innerHTML = '<div class="empty-state">Save a job description, then upload resumes to see ranked candidates here.</div>';
+    countEl.textContent = '';
+    return;
+  }
+  resultsEl.innerHTML = '<div class="empty-state">Scoring candidates…</div>';
+  const res = await fetch(`${API}/rank/jobs/${currentJobId}`, { method: 'POST' });
+  if (!res.ok) { resultsEl.innerHTML = '<div class="empty-state">Could not rank candidates.</div>'; return; }
+  const data = await res.json();
+  countEl.textContent = `${data.results.length} ranked`;
+
+  if (data.results.length === 0) {
+    resultsEl.innerHTML = '<div class="empty-state">No candidates uploaded yet.</div>';
+    return;
+  }
+
+  resultsEl.innerHTML = '';
+  data.results.forEach(r => {
+    const tier = r.fit_score >= 70 ? '' : r.fit_score >= 45 ? 'mid' : 'low';
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="stamp ${tier}">
+        <div class="stamp__score mono">${Math.round(r.fit_score)}</div>
+        <div class="stamp__label">fit</div>
+      </div>
+      <div>
+        <div class="card__top">
+          <div class="card__title">${escapeHtml(r.candidate_summary.top_title || 'Candidate')}</div>
+          <div class="card__meta mono">${r.candidate_summary.total_years_experience ?? 0} yrs · ${escapeHtml(r.candidate_summary.source_filename || '')}</div>
+        </div>
+        <div class="chip-list">
+          ${r.candidate_summary.skills.slice(0, 8).map(s => `<span class="chip">${escapeHtml(s)}</span>`).join('')}
+        </div>
+        <div class="card__bars">
+          ${barMetric('Semantic fit', r.semantic_component)}
+          ${barMetric('Experience', r.experience_component)}
+          ${barMetric('Skill overlap', r.skill_overlap_component)}
+        </div>
+        <ul class="card__explanation">
+          ${r.explanation.map(line => `<li>${escapeHtml(line)}</li>`).join('')}
+        </ul>
+        <div class="card__actions">
+          <button class="btn btn--signal" onclick="alert('Recorded as accepted')">Shortlist</button>
+          <button class="btn btn--ghost" onclick="alert('Recorded as rejected')">Pass</button>
+          <button class="btn btn--ghost" onclick='viewOutreach("${r.candidate_id}", ${r.job_id})'>Draft outreach</button>
+        </div>
+      </div>
+    `;
+    resultsEl.appendChild(card);
+  });
+}
+
+function barMetric(label, value) {
+  const pct = Math.round(value * 100);
+  return `
+    <div class="bar-metric">
+      <div class="bar-metric__label">${label} · ${pct}%</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+    </div>
+  `;
+}
+
+async function viewOutreach(candidateId, jobId) {
+  const res = await fetch(`${API}/outreach/${candidateId}/jobs/${jobId}`);
+  if (!res.ok) { toast('Could not draft outreach', true); return; }
+  const data = await res.json();
+  alert(data.email_draft);
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str ?? '';
+  return div.innerHTML;
+}
+
+checkHealth();
+loadJobs();
+runRanking();
+</script>
+</body>
+</html>

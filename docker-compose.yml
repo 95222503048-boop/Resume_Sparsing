@@ -1,0 +1,23 @@
+version: "3.9"
+
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - resume_ranker_db:/app
+    environment:
+      # Swap to a real Postgres URL for production, e.g.:
+      # DATABASE_URL=postgresql://user:pass@postgres:5432/resume_ranker
+      - DATABASE_URL=sqlite:////app/resume_ranker.db
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  resume_ranker_db:
